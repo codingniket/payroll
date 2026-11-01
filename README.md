@@ -9,7 +9,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open `http://localhost:3001`. The new app uses port 3001 deliberately so it cannot be confused with the original app on port 3000.
+Open `http://localhost:3000`. Development and production startup both use port 3000.
 
 Run these commands from the repository root. Python and a separate API server are no longer required. For production, run `npm.cmd run build` followed by `npm.cmd start`.
 
@@ -32,6 +32,8 @@ Use one Node process with a persistent writable data directory. Set `PAYROLL_DAT
 - Employees in the master but missing from the upload remain visible as blank rows in both workbooks. Base payroll can be entered manually from the Base payroll page; attendance must be supplied to calculate overtime payroll.
 - On Base payroll, choose **Enter payroll manually** for a missing-upload employee to enable direct edits to that employee's payroll values. This does not create, change, or mark attendance as uploaded; review the initialized values before downloading.
 - A monthly count adjustment does not invent daily punches or overtime hours. Correct daily records or edit overtime hours separately when needed.
+
+Attendance imports read the register's field labels, supporting both six-field reports without Shift/OT and eight-field reports. Blank In/Out positions remain blank. After updating from the older parser, re-upload the original register to replace incorrectly parsed values; existing saved payroll edits are not overwritten automatically. Genuine missing punches remain highlighted for correction before calculation.
 
 See [the payroll audit](docs/payroll-audit.md) for formulas, security findings, and remaining limitations.
 
