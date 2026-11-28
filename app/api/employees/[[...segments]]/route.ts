@@ -1,8 +1,9 @@
+import { DatabaseUnavailableError } from "@/lib/server/store";
 import { HttpError, createEmployee, deleteEmployee, listEmployees, updateEmployee } from "@/lib/server/service";
 
 type Context = { params: Promise<{ segments?: string[] }> };
 const respond = (error: unknown) => {
-  const known = error instanceof HttpError ? error : new HttpError("Employees could not be updated.", 500);
+  const known = error instanceof HttpError || error instanceof DatabaseUnavailableError ? error : new HttpError("Employees could not be updated.", 500);
   return Response.json({ message: known.message }, { status: known.status });
 };
 

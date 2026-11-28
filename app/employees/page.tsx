@@ -128,7 +128,7 @@ export default function EmployeesPage() {
   }
 
   return (
-    <PageShell employeesActive title="Employees" description="Update employee details without editing employee.json." actions={<Button onClick={openNewEmployee}><UserPlus size={16} /> Add employee</Button>}>
+    <PageShell employeesActive title="Employees" description="Manage employee details stored in the database." actions={<Button onClick={openNewEmployee}><UserPlus size={16} /> Add employee</Button>}>
       {notice ? <p className="formNotice" role="status">{notice}</p> : null}
       {error && !draft ? <p className="formError" role="alert">{error}</p> : null}
       <div className={draft ? "employeeWorkspace editing" : "employeeWorkspace"}>

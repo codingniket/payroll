@@ -1,5 +1,7 @@
 # Payroll computation and code audit
 
+**Update, 28 November 2026:** The application now uses Neon Postgres rather than the JSON store described in this historical audit. The migration resolves filesystem persistence, process-only locking, and partial employee/payroll commits. See [Neon verification](neon-verification.md) for the current architecture, test evidence, and remaining boundaries. No authentication has been added.
+
 Reviewed on 20 October 2026. This report covers the newer all-Next.js application replacing the Flask/frontend layout on `buildout`. Findings describe inspected code and synthetic reproductions; they do not establish that a breach occurred. Authentication is intentionally excluded at the owner's request and is not an implementation or release requirement for this change.
 
 ## Data flow and calculation rules

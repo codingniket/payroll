@@ -31,7 +31,7 @@ export function validateEmployee(payload: EmployeeInput, existing: EmployeeInput
     const code = canonicalEmployee(item).employeeCode;
     return code === employee.employeeCode && code !== originalCode;
   })) throw new Error("Employee ID already exists.");
-  if (!Number.isFinite(employee.salary) || employee.salary < 0) throw new Error("Salary must be a valid non-negative amount.");
+  if (!Number.isFinite(employee.salary) || employee.salary < 0 || employee.salary >= 1_000_000_000) throw new Error("Salary must be a valid non-negative amount below 1,000,000,000.");
   if (![8, 10, 12].includes(employee.shiftHours) || !Number.isInteger(employee.shiftHours)) throw new Error("Shift hours must be 8, 10, or 12.");
   return employee;
 }

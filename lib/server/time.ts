@@ -9,12 +9,7 @@ export function parseClockMinutes(value: unknown): number | null {
   return minutes === null || minutes >= 1440 ? null : minutes;
 }
 
-export function formatMinutes(value: number | null): string {
-  if (value === null) return "";
-  const sign = value < 0 ? "-" : "";
-  const absolute = Math.abs(value);
-  return `${sign}${Math.floor(absolute / 60)}:${String(absolute % 60).padStart(2, "0")}`;
-}
+export { formatMinutes } from "../time";
 
 export function workedMinutesFromPunches(inTime: string | null, outTime: string | null) {
   const start = parseClockMinutes(inTime);

@@ -7,7 +7,7 @@ import type { ServerEmployee, ServerJob } from "./model";
 import { applyPayrollMonth, parseAttendanceFile, validateHolidayDates } from "./parser";
 import { applyPayrollChanges, invalidateDependents, normalizeLegacyOverrides, validateChanges } from "./payroll-rules";
 import { rebuildPayroll } from "./payroll-results";
-import { store, withStoreLock } from "./store";
+import { store, withStoreTransaction } from "./store";
 import { parseClockMinutes, workedMinutesFromPunches } from "./time";
 import { refreshJobIssues } from "./validation";
 
@@ -26,7 +26,7 @@ function requireReady(job: ServerJob) {
   if (issues.length) throw new HttpError("Resolve the highlighted attendance before calculating payroll.", 422, issues);
 }
 
-// Called inside the store lock. GET normalization does not persist or overwrite edits.
+// Called inside a database transaction. GET normalization does not persist edits.
 async function readCurrent() {
   const job = await store.loadJob();
   if (!job) throw new HttpError("No payroll is in progress.", 404);
@@ -42,10 +42,10 @@ async function readCurrent() {
   return job;
 }
 
-export const currentJob = () => withStoreLock(readCurrent);
+export const currentJob = () => withStoreTransaction(readCurrent);
 
 async function mutateJob(version: Partial<PayrollVersion>, operation: (job: ServerJob) => void) {
-  return withStoreLock(async () => {
+  return withStoreTransaction(async () => {
     const job = await readCurrent();
     checkVersion(job, version);
     try { operation(job); }
@@ -80,7 +80,7 @@ export async function uploadJob(file: File | null, payrollMonth: string, holiday
     applyPayrollMonth(parsed, payrollMonth || parsed.month);
     holidays = validateHolidayDates(holidays, parsed.month);
   } catch (error) { throw new HttpError((error as Error).message, 422); }
-  return withStoreLock(async () => {
+  return withStoreTransaction(async () => {
     let employees;
     try { employees = reconcileEmployees(parsed.employees, await store.loadEmployees(), parsed.month); }
     catch (error) { throw new HttpError((error as Error).message, 422); }
@@ -219,7 +219,7 @@ export function calculateOvertime(version: Partial<PayrollVersion>) {
 }
 
 export function exitJob(version: Partial<PayrollVersion>) {
-  return withStoreLock(async () => {
+  return withStoreTransaction(async () => {
     const job = await readCurrent(); checkVersion(job, version); await store.clearJob();
   });
 }
@@ -247,11 +247,11 @@ async function syncActivePayroll(oldCode?: string, updated?: EmployeeMasterRecor
   return hadBase ? "recalculated" as const : "updated" as const;
 }
 
-export const listEmployees = () => withStoreLock(async () => ({
+export const listEmployees = () => withStoreTransaction(async () => ({
   employees: (await store.loadEmployees()).map(canonicalEmployee), payrollStatus: "unchanged" as const,
 }));
 
-export const createEmployee = (payload: Record<string, unknown>) => withStoreLock(async () => {
+export const createEmployee = (payload: Record<string, unknown>) => withStoreTransaction(async () => {
   const employees = await store.loadEmployees();
   let employee: EmployeeMasterRecord;
   try { employee = validateEmployee(payload, employees); } catch (error) { throw new HttpError((error as Error).message); }
@@ -260,7 +260,7 @@ export const createEmployee = (payload: Record<string, unknown>) => withStoreLoc
   return { employees: employees.map(canonicalEmployee), payrollStatus };
 });
 
-export const updateEmployee = (originalCode: string, payload: Record<string, unknown>) => withStoreLock(async () => {
+export const updateEmployee = (originalCode: string, payload: Record<string, unknown>) => withStoreTransaction(async () => {
   const employees = await store.loadEmployees();
   const index = employees.findIndex((item) => canonicalEmployee(item).employeeCode === originalCode);
   if (index < 0) throw new HttpError("Employee was not found.", 404);
@@ -275,7 +275,7 @@ export const updateEmployee = (originalCode: string, payload: Record<string, unk
   return { employees: employees.map(canonicalEmployee), payrollStatus };
 });
 
-export const deleteEmployee = (employeeCode: string) => withStoreLock(async () => {
+export const deleteEmployee = (employeeCode: string) => withStoreTransaction(async () => {
   const employees = await store.loadEmployees();
   const index = employees.findIndex((item) => canonicalEmployee(item).employeeCode === employeeCode);
   if (index < 0) throw new HttpError("Employee was not found.", 404);

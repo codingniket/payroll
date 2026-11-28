@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { test } from "node:test";
+import { isolatedDatabase } from "./support/database";
 import * as XLSX from "@e965/xlsx";
 import type { ServerEmployee, ServerJob } from "@/lib/server/model";
 import { applyPayrollChanges } from "@/lib/server/payroll-rules";
@@ -218,25 +216,16 @@ test("the save barrier awaits sequential edits and remembers failures until corr
   assert.equal((await queue.flush()).revision, 3);
 });
 
-let temporaryDirectory: string | undefined;
-after(async () => {
-  // Only remove the uniquely-created test directory, never an application data path.
-  if (temporaryDirectory && path.basename(temporaryDirectory).startsWith("payroll-test-") && path.dirname(temporaryDirectory) === path.resolve(tmpdir())) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
-  }
-});
-
-test("service saves, exports, imports and revision conflicts use isolated storage", async () => {
-  temporaryDirectory = await mkdtemp(path.join(tmpdir(), "payroll-test-"));
-  process.env.PAYROLL_DATA_DIRECTORY = temporaryDirectory;
-  const { store } = await import("@/lib/server/store");
+test("service saves, exports, imports and revision conflicts use isolated Neon storage", async (t) => {
+  const cleanup = await isolatedDatabase(); t.after(cleanup);
+  const { store, withStoreTransaction } = await import("@/lib/server/store");
+  const persisted = () => withStoreTransaction(() => store.loadJob());
   const service = await import("@/lib/server/service");
-  await store.saveEmployees(master);
-  await store.saveJob(fixture());
-  const before = await readFile(path.join(temporaryDirectory, "data.json"), "utf8");
+  await withStoreTransaction(async () => { await store.saveEmployees(master); await store.saveJob(fixture()); });
+  const before = await persisted();
   let job = await service.currentJob();
   assert.equal(job.employees.length, 2);
-  assert.equal(await readFile(path.join(temporaryDirectory, "data.json"), "utf8"), before, "GET must not write");
+  assert.deepEqual(await persisted(), before, "GET must not write");
 
   const results = await Promise.allSettled([
     service.updateBase("A", { advance: 100 }, job),
@@ -249,9 +238,9 @@ test("service saves, exports, imports and revision conflicts use isolated storag
   job = await service.updateOvertime("A", { newSalary: 60_000 }, job);
   assert.equal(job.basePayroll[0].advance, 100);
   assert.equal(job.overtimePayroll[0].newSalary, 60_000);
-  const snapshot = await readFile(path.join(temporaryDirectory, "data.json"), "utf8");
+  const snapshot = await persisted();
   await assert.rejects(service.updateBase("A", { salary: "invalid" }, job), /valid number/);
-  assert.equal(await readFile(path.join(temporaryDirectory, "data.json"), "utf8"), snapshot);
+  assert.deepEqual(await persisted(), snapshot);
   await assert.rejects(service.updateAttendance({ employeeCode: "A", date: "2026-06-01", workedMinutes: -1 }, job), /0–24/);
 
   const routes = await import("@/app/api/payroll/[...segments]/route");
@@ -298,6 +287,6 @@ test("service saves, exports, imports and revision conflicts use isolated storag
   assert.equal(profilePdf.employees[0].days[1].status, "absent");
 
   // Malformed persisted numeric data must not silently produce an invalid workbook.
-  await writeFile(path.join(temporaryDirectory, "data.json"), JSON.stringify({ ...fixture(), employees: [{ ...fixture().employees[0], baseOverrides: { salary: "broken" } }] }));
+  await withStoreTransaction(() => store.saveJob({ ...fixture(), employees: [{ ...fixture().employees[0], baseOverrides: { salary: "broken" as unknown as number } }] }));
   await assert.rejects(service.currentJob(), /invalid numeric/);
 });

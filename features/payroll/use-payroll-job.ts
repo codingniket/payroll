@@ -27,19 +27,6 @@ export function usePayrollJob() {
   }, []);
   const flush = useCallback(() => queue.current.flush(), []);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      acceptJob(await payrollApi.current());
-    } catch (caught) {
-      setJob(null);
-      setError(caught instanceof PayrollApiError ? caught.message : "Payroll could not be loaded.");
-    } finally {
-      setLoading(false);
-    }
-  }, [acceptJob]);
-
   useEffect(() => {
     let active = true;
     payrollApi.current()
@@ -59,5 +46,5 @@ export function usePayrollJob() {
     };
   }, [acceptJob]);
 
-  return { job, setJob, loading, error, setError, refresh, mutate, flush, pending };
+  return { job, loading, error, setError, mutate, flush, pending };
 }

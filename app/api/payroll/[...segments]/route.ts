@@ -1,3 +1,4 @@
+import { DatabaseUnavailableError } from "@/lib/server/store";
 import type { PayrollVersion, SalaryCalculationMethod } from "@/types/payroll";
 import { exportBase, exportOvertime } from "@/lib/server/export";
 import {
@@ -13,8 +14,8 @@ async function readBody(request: Request): Promise<Record<string, unknown> & Par
   return body as Record<string, unknown> & Partial<PayrollVersion>;
 }
 const errorResponse = (error: unknown) => {
-  const known = error instanceof HttpError ? error : new HttpError("Payroll could not be completed.", 500);
-  return json({ message: known.message, ...(known.issues ? { issues: known.issues } : {}) }, known.status);
+  const known = error instanceof HttpError || error instanceof DatabaseUnavailableError ? error : new HttpError("Payroll could not be completed.", 500);
+  return json({ message: known.message, ...("issues" in known && known.issues ? { issues: known.issues } : {}) }, known.status);
 };
 const route = async (context: Context) => (await context.params).segments.join("/");
 
