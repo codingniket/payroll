@@ -8,7 +8,7 @@ import { PageShell } from "@/components/payroll/page-shell";
 import { StateMessage } from "@/components/payroll/state-message";
 import { Button } from "@/components/ui/button";
 import { usePayrollJob } from "@/features/payroll/use-payroll-job";
-import { payrollApi, PayrollApiError } from "@/lib/payroll-api";
+import { payrollApi } from "@/lib/payroll-api";
 import { formatRupees } from "@/lib/time";
 import type { PayrollJob, SalaryCalculationMethod, SalaryMethodComparison } from "@/types/payroll";
 
@@ -39,7 +39,7 @@ export default function HoursPage() {
     if (!job || issueCount > 0) return () => { active = false; };
     payrollApi.compareSalaryMethods()
       .then((result) => { if (active) setComparisonState({ job, result }); })
-      .catch((caught) => { if (active) setComparisonState({ job, error: caught instanceof PayrollApiError ? caught.message : "Salary methods could not be compared." }); });
+      .catch((caught) => { if (active) setComparisonState({ job, error: caught instanceof Error ? caught.message : "Salary methods could not be compared." }); });
     return () => { active = false; };
   }, [issueCount, job]);
 
@@ -62,7 +62,7 @@ export default function HoursPage() {
   async function continueToBase() {
     setCalculating(true); setError("");
     try { await flush(); await mutate((current) => payrollApi.calculateBase(salaryCalculationMethod, current)); router.push("/base-payroll"); }
-    catch (caught) { setError(caught instanceof PayrollApiError ? caught.message : "Payroll could not be calculated."); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Payroll could not be calculated."); }
     finally { setCalculating(false); }
   }
 
@@ -70,7 +70,7 @@ export default function HoursPage() {
     if (!employee) return;
     setApplyingDefault(true); setError("");
     try { await flush(); await mutate((current) => payrollApi.applyDefaultShift(employee.employeeCode, current)); }
-    catch (caught) { setError(caught instanceof PayrollApiError ? caught.message : "Default shift could not be applied."); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Default shift could not be applied."); }
     finally { setApplyingDefault(false); }
   }
 
@@ -107,7 +107,7 @@ export default function HoursPage() {
     : null;
 
   return (
-    <PageShell stage="hours" month={job.month} title="Review working hours" description="Correct highlighted days. Changes save automatically." onNavigate={(href) => { void flush().then(() => router.push(href)).catch((caught) => setError((caught as Error).message)); }} actions={<><label className="salaryMethodPicker"><span>Salary basis</span><select value={salaryCalculationMethod} onChange={(event) => setSelectedSalaryMethod(event.target.value as SalaryCalculationMethod)}><option value="total_days">Total days</option><option value="working_days">Working days</option></select></label><Button onClick={() => void continueToBase()} disabled={issueCount > 0 || calculating || pending > 0}>Continue <ArrowRight size={16} /></Button></>}>
+    <PageShell stage="hours" month={job.month} title="Review working hours" description="Correct highlighted days. Changes save in this tab session only." onNavigate={(href) => { void flush().then(() => router.push(href)).catch((caught) => setError((caught as Error).message)); }} actions={<><label className="salaryMethodPicker"><span>Salary basis</span><select value={salaryCalculationMethod} onChange={(event) => setSelectedSalaryMethod(event.target.value as SalaryCalculationMethod)}><option value="total_days">Total days</option><option value="working_days">Working days</option></select></label><Button onClick={() => void continueToBase()} disabled={issueCount > 0 || calculating || pending > 0}>Continue <ArrowRight size={16} /></Button></>}>
       <section className="methodComparison" aria-live="polite">
         <div><small>Selected net payroll</small><strong>{selectedTotal !== undefined ? formatRupees(selectedTotal) : "—"}</strong></div>
         <p>{issueCount > 0 ? `Resolve ${issueCount} attendance ${issueCount === 1 ? "issue" : "issues"} to compare salary methods.` : currentComparison?.error || (comparisonDifference === 0 ? `Same total as ${alternativeLabel}.` : comparisonDifference !== null ? `${formatRupees(Math.abs(comparisonDifference))} ${comparisonDifference < 0 ? "cheaper" : "more expensive"} than ${alternativeLabel}.` : "Comparing salary methods…")}</p>
@@ -119,7 +119,7 @@ export default function HoursPage() {
         </div>
         {issueCount ? <button type="button" className="issueCount" onClick={showNextIssue} title="Go to the next attendance issue"><TriangleAlert size={15} /> {issueCount} to review <span aria-hidden="true">→</span></button> : <span className="readyCount">All records ready</span>}
       </div>
-      {employee && !employee.matched ? <div id={employeeIssueId(employee.employeeCode)} tabIndex={-1} className="employeeIssueTarget"><StateMessage title="Employee does not match the employee list." detail="Check both the employee code and name in employee.json." /></div> : null}
+      {employee && !employee.matched ? <div id={employeeIssueId(employee.employeeCode)} tabIndex={-1} className="employeeIssueTarget"><StateMessage title="Employee does not match the employee list." detail="Check both the employee code and name in the Employees screen." /></div> : null}
       {error ? <p className="formError" role="alert">{error}</p> : null}
       {employee?.attendanceSource === "not_uploaded" ? <StateMessage title={`${employee.employeeName} · ${employee.employeeCode}`} detail="Attendance not uploaded. This employee will appear as a blank row in both payroll reports." /> : employee ? <div className="tableFrame"><table className="dataTable attendanceTable"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Status</th><th>Review</th></tr></thead><tbody>{employee.days.map((day) => <AttendanceRow key={`${employee.employeeCode}-${day.date}`} rowId={attendanceIssueId(employee.employeeCode, day.date)} day={day} disabled={calculating || applyingDefault} onSave={async (changes) => { await mutate((current) => payrollApi.updateAttendance({ employeeCode: employee.employeeCode, date: day.date, ...changes }, current), `${employee.employeeCode}:${day.date}`); }} />)}</tbody></table></div> : null}
     </PageShell>

@@ -8,12 +8,19 @@
     "start": "next start -p 3000",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "db:migrate": "tsx scripts/database.ts migrate",
+    "db:import": "tsx scripts/database.ts import",
+    "test:e2e": "playwright test",
+    "test:db": "tsx --test tests/database.test.ts"
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",
     "@fontsource/jetbrains-mono": "^5.2.5",
     "@fontsource/manrope": "^5.2.5",
+    "@neon/config": "^1.14.8",
+    "@neon/env": "^2.1.11",
+    "@neondatabase/serverless": "^1.2.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
@@ -21,12 +28,15 @@
     "pdfjs-dist": "^6.2.108",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tailwind-merge": "^3.0.0"
+    "tailwind-merge": "^3.0.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.3",
     "@types/react-dom": "^19.0.2",
+    "@types/ws": "^8.18.2",
     "eslint": "^9.17.0",
     "eslint-config-next": "^16.0.0",
     "tsx": "^4.20.6",

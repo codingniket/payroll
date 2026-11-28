@@ -1,51 +1,73 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
-import type { ServerJob, StoredEmployee } from "./model";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Pool, type PoolClient, neonConfig } from "@neondatabase/serverless";
+import ws from "ws";
+import type { StoredEmployee } from "./model";
 
-const dataDirectory = process.env.PAYROLL_DATA_DIRECTORY || path.join(process.cwd(), "data");
-const jobPath = path.join(dataDirectory, "data.json");
-const employeesPath = path.join(dataDirectory, "employee.json");
-let writes = Promise.resolve();
-// Route handlers can be bundled separately; share their lock in this Node process.
-const runtime = globalThis as typeof globalThis & { payrollStoreOperations?: Promise<void> };
-runtime.payrollStoreOperations ??= Promise.resolve();
-
-// Serialize whole read/modify/write operations, not just their final file writes.
-// This deliberately targets one Node process and one persistent data directory.
-export function withStoreLock<T>(operation: () => Promise<T>): Promise<T> {
-  const result = runtime.payrollStoreOperations!.then(operation);
-  runtime.payrollStoreOperations = result.then(() => undefined, () => undefined);
-  return result;
+neonConfig.webSocketConstructor = ws;
+export class DatabaseUnavailableError extends Error {
+  status = 503;
+  constructor(message = "The payroll database is unavailable. Check the server connection and migrations, then retry.") { super(message); }
 }
-
-async function readJson<T>(file: string): Promise<T | null> {
-  try {
-    const content = (await readFile(file, "utf8")).trim();
-    return content ? JSON.parse(content) as T : null;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
+const runtime = globalThis as typeof globalThis & {
+  payrollDatabase?: { pool: Pool; url: string };
+  payrollTransaction?: AsyncLocalStorage<PoolClient>;
+};
+runtime.payrollTransaction ??= new AsyncLocalStorage<PoolClient>();
+export function databasePool() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new DatabaseUnavailableError("DATABASE_URL is missing. Configure the server's Neon connection before using payroll.");
+  if (!runtime.payrollDatabase || runtime.payrollDatabase.url !== url) {
+    runtime.payrollDatabase = { url, pool: new Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 15000, idleTimeoutMillis: 10000 }) };
+    runtime.payrollDatabase.pool.on("error", () => { /* Request failures are reported without leaking credentials. */ });
   }
+  return runtime.payrollDatabase.pool;
 }
-
-async function atomicWrite(file: string, value: string) {
-  const operation = writes.then(async () => {
-    await mkdir(dataDirectory, { recursive: true });
-    const temporary = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    await writeFile(temporary, value, "utf8");
-    await rename(temporary, file);
-  });
-  writes = operation.catch(() => undefined);
-  return operation;
+function client() {
+  const connection = runtime.payrollTransaction!.getStore();
+  if (!connection) throw new Error("Storage operations require a database transaction.");
+  return connection;
 }
-
+export function testSchema() {
+  const schema = process.env.PAYROLL_TEST_SCHEMA;
+  if (schema && !/^payroll_test_[a-f0-9]{32}$/.test(schema)) throw new Error("Invalid isolated test schema.");
+  return schema;
+}
+export async function withStoreTransaction<T>(operation: () => Promise<T>): Promise<T> {
+  if (runtime.payrollTransaction!.getStore()) return operation();
+  let connection: PoolClient;
+  try { connection = await databasePool().connect(); }
+  catch (error) { if (error instanceof DatabaseUnavailableError) throw error; throw new DatabaseUnavailableError(); }
+  try {
+    await connection.query("BEGIN");
+    const schema = testSchema();
+    if (schema) await connection.query(`SET LOCAL search_path TO "${schema}"`);
+    await connection.query("SET LOCAL lock_timeout = '15s'");
+    // Coordinate employee mutations across processes; no payroll rows exist.
+    await connection.query("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 829403121)");
+    const result = await runtime.payrollTransaction!.run(connection, operation);
+    await connection.query("COMMIT");
+    return result;
+  } catch (error) {
+    await connection.query("ROLLBACK").catch(() => undefined);
+    if (error && typeof error === "object" && "code" in error) throw new DatabaseUnavailableError();
+    throw error;
+  } finally { connection.release(); }
+}
+export async function closeDatabase() {
+  if (runtime.payrollDatabase) { await runtime.payrollDatabase.pool.end(); delete runtime.payrollDatabase; }
+}
 export const store = {
-  loadJob: () => readJson<ServerJob>(jobPath),
-  saveJob: (job: ServerJob) => atomicWrite(jobPath, JSON.stringify(job, null, 2)),
-  clearJob: () => atomicWrite(jobPath, ""),
-  async loadEmployees() {
-    const payload = await readJson<{ employees: StoredEmployee[] } | StoredEmployee[]>(employeesPath);
-    return Array.isArray(payload) ? payload : payload?.employees ?? [];
+  loadEmployees: async (): Promise<StoredEmployee[]> => (await client().query("SELECT employee_code, name, salary::float8 AS salary, shift_hours FROM employees ORDER BY display_order, employee_code")).rows,
+  saveEmployees: async (employees: StoredEmployee[]) => {
+    const codes = employees.map((employee) => employee.employee_code);
+    await client().query("DELETE FROM employees WHERE NOT (employee_code = ANY($1::text[]))", [codes]);
+    await client().query(
+      `INSERT INTO employees (employee_code, name, salary, shift_hours, display_order)
+       SELECT employee_code, name, salary, shift_hours, display_order
+       FROM jsonb_to_recordset($1::jsonb) AS incoming(employee_code text, name text, salary numeric, shift_hours smallint, display_order integer)
+       ON CONFLICT (employee_code) DO UPDATE SET name=EXCLUDED.name, salary=EXCLUDED.salary,
+       shift_hours=EXCLUDED.shift_hours, display_order=EXCLUDED.display_order`,
+      [JSON.stringify(employees.map((employee, display_order) => ({ ...employee, display_order })))],
+    );
   },
-  saveEmployees: (employees: StoredEmployee[]) => atomicWrite(employeesPath, JSON.stringify({ employees }, null, 2)),
 };
