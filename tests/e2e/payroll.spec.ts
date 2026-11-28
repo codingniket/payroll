@@ -40,8 +40,10 @@ async function download(page: Page) {
   const book = XLSX.read(buffer, { type: "buffer" });
   return XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], { header: 1, defval: null });
 }
-test("Neon-backed employee management, attendance review, base/OT edits and workbook downloads", async ({ page, request }) => {
+test("Neon-backed employee management, attendance review, base/OT edits and workbook downloads", async ({ page }) => {
   test.setTimeout(240000);
+  const apiRequests: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/")) apiRequests.push(request.method() + " " + new URL(request.url()).pathname); });
   await page.goto("/employees");
   await addEmployee(page, "A", "Test Employee");
   await addEmployee(page, "B", "Missing Employee");
@@ -69,6 +71,10 @@ test("Neon-backed employee management, attendance review, base/OT edits and work
     await first.locator("select").selectOption("present");
     await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
   }
+  expect(apiRequests.filter((url) => url === "GET /api/employees")).toHaveLength(4); // Directory plus one snapshot per upload.
+  expect(apiRequests.filter((url) => url === "POST /api/payroll/upload")).toHaveLength(3);
+  const requestsAfterUpload = apiRequests.length;
+  await page.route("**/api/**", (route) => route.abort()); // Payroll now works without the backend.
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(/base-payroll$/);
   const a = page.locator("tbody tr").filter({ hasText: "Test Employee" });
@@ -77,9 +83,9 @@ test("Neon-backed employee management, attendance review, base/OT edits and work
   let exported = await download(page);
   expect(exported[2].slice(2).every((cell) => cell === null)).toBeTruthy();
   await page.getByLabel("Salary basis").selectOption("working_days");
-  await expect(page.getByText("All changes saved.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Saved in this tab session.", { exact: true })).toBeVisible();
   await page.getByLabel("Salary basis").selectOption("total_days");
-  await expect(page.getByText("All changes saved.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Saved in this tab session.", { exact: true })).toBeVisible();
   await a.getByLabel("salary", { exact: true }).fill("33000");
   exported = await download(page); expect(exported[1][3]).toBe(33000);
   await a.locator('td').filter({ has: page.getByLabel("salary", { exact: true }) }).getByTitle("Reset calculated value").click();
@@ -96,7 +102,7 @@ test("Neon-backed employee management, attendance review, base/OT edits and work
   exported = await download(page); expect(exported[2][15]).toBe(1234);
   await a.getByLabel("advance", { exact: true }).fill("100");
   exported = await download(page); expect(exported[1][11]).toBe(100);
-  const savedBase = await (await request.get("/api/payroll/current")).json();
+  const savedBase = await page.evaluate(() => JSON.parse(sessionStorage.getItem("payroll-session-v1")!));
   expect(exported[1][15]).toBe(savedBase.basePayroll[0].netAmount);
   await page.getByRole("button", { name: "Calculate overtime" }).click();
   await expect(page).toHaveURL(/\/overtime$/);
@@ -104,10 +110,12 @@ test("Neon-backed employee management, attendance review, base/OT edits and work
   await ot.getByLabel("overtimeHoursMinutes", { exact: true }).fill("5:30");
   exported = await download(page); expect(exported[1][10]).toBe("5:30");
   expect(exported[2].slice(2).every((cell) => cell === null)).toBeTruthy();
-  const savedOT = await (await request.get("/api/payroll/current")).json();
+  const savedOT = await page.evaluate(() => JSON.parse(sessionStorage.getItem("payroll-session-v1")!));
   expect(exported[1][14]).toBe(savedOT.overtimePayroll[0].netAmountOt);
   await page.reload(); await expect(ot.getByLabel("overtimeHoursMinutes", { exact: true })).toHaveValue("5:30");
   await page.getByRole("button", { name: "Exit", exact: true }).click();
   await expect(page).toHaveURL("/");
-  expect((await request.get("/api/payroll/current")).status()).toBe(404);
+  expect(await page.evaluate(() => sessionStorage.getItem("payroll-session-v1"))).toBeNull();
+  expect(apiRequests.length).toBe(requestsAfterUpload);
+  await page.screenshot({ path: "test-results/browser-session-complete.png" });
 });

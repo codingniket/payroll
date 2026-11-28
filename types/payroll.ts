@@ -16,7 +16,6 @@ export interface EmployeeMasterRecord {
 
 export interface EmployeeMasterResponse {
   employees: EmployeeMasterRecord[];
-  payrollStatus: "unchanged" | "updated" | "recalculated" | "invalidated";
 }
 
 export interface AttendanceIssue {

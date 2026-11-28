@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CalendarDays, CalendarPlus, FileSpreadsheet, Plus, X } from "lucide-react";
 import { PageShell } from "@/components/payroll/page-shell";
 import { Button } from "@/components/ui/button";
-import { payrollApi, PayrollApiError } from "@/lib/payroll-api";
+import { payrollApi } from "@/lib/payroll-api";
 
 export default function UploadPage() {
   const router = useRouter();
@@ -41,7 +41,7 @@ export default function UploadPage() {
       await payrollApi.upload(file, payrollMonth, holidays);
       router.push("/hours");
     } catch (caught) {
-      setError(caught instanceof PayrollApiError ? caught.message : "The file could not be uploaded.");
+      setError(caught instanceof Error ? caught.message : "The file could not be uploaded.");
     } finally {
       setSubmitting(false);
     }

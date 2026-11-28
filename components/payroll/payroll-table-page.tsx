@@ -129,7 +129,7 @@ export function PayrollTablePage({ kind }: { kind: "base" | "overtime" }) {
     : job.overtimePayroll.reduce((sum, row) => sum + (row.netAmountOt ?? 0), 0);
   const monthDays = new Date(Number(job.month.slice(0, 4)), Number(job.month.slice(5)), 0).getDate();
   return (
-    <PageShell stage={kind} month={job.month} title={title} description="Changes update both payroll reports. Downloads include all saved edits." onNavigate={(href) => { if (!busy) void perform(async () => router.push(href)); }} actions={<>
+    <PageShell stage={kind} month={job.month} title={title} description="Payroll stays in this tab session. Downloads include your edits." onNavigate={(href) => { if (!busy) void perform(async () => router.push(href)); }} actions={<>
       {kind === "base" ? <label className="salaryMethodPicker"><span>Salary basis</span><select aria-label="Salary basis" value={job.salaryCalculationMethod} disabled={busy || !!holidayDraft} onChange={(event) => {
         const method = event.target.value as SalaryCalculationMethod;
         void perform(async () => { await mutate((current) => payrollApi.calculateBase(method, current)); });
@@ -138,7 +138,7 @@ export function PayrollTablePage({ kind }: { kind: "base" | "overtime" }) {
       <ExitButton beforeExit={flushDrafts} disabled={busy || !!holidayDraft} />
     </>}>
       {error ? <p className="formError" role="alert">{error}</p> : null}
-      <p className="helperText" role="status">{pending ? "Saving changes…" : error ? "Changes need attention before downloading." : Object.keys(drafts).length ? "Unsaved edits — download will save them first." : "All changes saved."}</p>
+      <p className="helperText" role="status">{pending ? "Saving changes…" : error ? "Changes need attention before downloading." : Object.keys(drafts).length ? "Unsaved edits — download will save them first." : "Saved in this tab session."}</p>
       {rows.length ? <PayrollSummary employeeCount={job.employees.length} totalLabel={kind === "base" ? "Final net payroll" : "Final overtime payout"} totalAmount={total} totalIcon={kind === "base" ? WalletCards : Timer} /> : null}
       {!rows.length ? <StateMessage title="Payroll has not been calculated." detail="Return to working hours and resolve the remaining records." /> :
         <div className="tableFrame"><table className="dataTable payrollTable"><thead><tr><th className="stickyColumn">Employee</th>{fields.map(([, label]) => <th key={label}>{label}</th>)}</tr></thead>

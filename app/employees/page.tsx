@@ -7,7 +7,7 @@ import { StateMessage } from "@/components/payroll/state-message";
 import { Button } from "@/components/ui/button";
 import { employeesApi, PayrollApiError } from "@/lib/payroll-api";
 import { formatRupees } from "@/lib/time";
-import type { EmployeeMasterRecord, EmployeeMasterResponse } from "@/types/payroll";
+import type { EmployeeMasterRecord } from "@/types/payroll";
 
 type EmployeeDraft = {
   employeeCode: string;
@@ -30,12 +30,6 @@ function draftFromEmployee(employee: EmployeeMasterRecord): EmployeeDraft {
     salary: String(employee.salary),
     shiftHours: String(employee.shiftHours) as EmployeeDraft["shiftHours"],
   };
-}
-
-function statusMessage(response: EmployeeMasterResponse): string {
-  if (response.payrollStatus === "recalculated") return "Employee saved. Current payroll recalculated.";
-  if (response.payrollStatus === "invalidated") return "Employee saved. Review attendance before calculating payroll again.";
-  return "Employee saved.";
 }
 
 export default function EmployeesPage() {
@@ -95,7 +89,7 @@ export default function EmployeesPage() {
         ? await employeesApi.update(originalCode, employee)
         : await employeesApi.create(employee);
       setEmployees(response.employees);
-      setNotice(statusMessage(response));
+      setNotice("Employee saved. New uploads will use these details.");
       setOriginalCode(employee.employeeCode);
       setDraft(draftFromEmployee(employee));
     } catch (caught) {
@@ -117,9 +111,7 @@ export default function EmployeesPage() {
       setEmployees(response.employees);
       setDraft(null);
       setOriginalCode(null);
-      setNotice(response.payrollStatus === "invalidated"
-        ? "Employee deleted. Review the current payroll before calculating it again."
-        : "Employee deleted from the employee master.");
+      setNotice("Employee deleted from the employee master. Existing payroll sessions keep their snapshot.");
     } catch (caught) {
       setError(caught instanceof PayrollApiError ? caught.message : "Employee could not be deleted.");
     } finally {

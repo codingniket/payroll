@@ -25,7 +25,7 @@ test("Neon migration, import, rollback, restart persistence and independent tran
   assert.equal((await importLegacyData(data, false)).added, 1);
   assert.equal((await importLegacyData(data, false)).skipped, 1);
   assert.deepEqual(await withStoreTransaction(() => store.loadEmployees()), employees);
-  await assert.rejects(importLegacyData({ employees: [{ ...employees[0], salary: 1 }], job: null }, false), /conflict/);
+  await assert.rejects(importLegacyData({ employees: [{ ...employees[0], salary: 1 }] }, false), /conflict/);
   await assert.rejects(withStoreTransaction(async () => {
     await store.saveEmployees([{ ...employees[0], salary: 5 }]);
     throw new Error("simulated payroll synchronization failure");
@@ -46,17 +46,11 @@ test("Neon migration, import, rollback, restart persistence and independent tran
   await writeFile(path.join(directory, "employee.json"), JSON.stringify({ employees: [employees[0], employees[0]] }));
   await assert.rejects(readLegacyData(directory), /already exists/);
   await writeFile(path.join(directory, "employee.json"), source);
-  const job = { jobId: "import-test", revision: 1, month: "2026-06", sourceFileName: "synthetic.xlsx", manualHolidayDates: [], salaryCalculationMethod: "total_days", employees: [], basePayroll: [], overtimePayroll: [], unresolvedAttendanceIssues: [] };
-  const jobSource = JSON.stringify(job);
-  await writeFile(path.join(directory, "data.json"), jobSource);
-  const activeData = await readLegacyData(directory);
-  await importLegacyData(activeData, false);
-  await importLegacyData(activeData, false);
-  assert.deepEqual(await withStoreTransaction(() => store.loadJob()), job);
-  await assert.rejects(importLegacyData({ ...activeData, job: { ...activeData.job!, jobId: "conflict" } }, false), /Active payroll conflict/);
-  assert.equal(await readFile(path.join(directory, "data.json"), "utf8"), jobSource);
-  await writeFile(path.join(directory, "data.json"), JSON.stringify({ ...job, revision: -1 }));
-  await assert.rejects(readLegacyData(directory), /Invalid active payroll metadata/);
+  // Local active-job backups are deliberately ignored; Neon stores employees only.
+  await writeFile(path.join(directory, "data.json"), "not a payroll file");
+  await readLegacyData(directory);
+  const tables = await databasePool().query("SELECT tablename FROM pg_tables WHERE schemaname = $1", [process.env.PAYROLL_TEST_SCHEMA]);
+  assert.ok(!tables.rows.some((row) => row.tablename === "payroll_state"));
   const originalURL = process.env.DATABASE_URL;
   delete process.env.DATABASE_URL;
   try {

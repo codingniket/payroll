@@ -1,4 +1,6 @@
-# Neon migration and verification — 28 November 2026
+# Initial Neon migration and verification — 28 November 2026
+
+**Superseded architecture:** The owner subsequently chose employee-only Neon storage. Active payroll now stays in browser sessionStorage. See [current session verification](browser-session-verification.md). This document records the initial migration for history.
 
 ## Delivered
 

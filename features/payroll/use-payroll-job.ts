@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useRef } from "react";
 import { PayrollSaveQueue } from "@/lib/payroll-save-queue";
-import { payrollApi, PayrollApiError } from "@/lib/payroll-api";
+import { payrollApi } from "@/lib/payroll-api";
 import type { PayrollJob } from "@/types/payroll";
 
 export function usePayrollJob() {
@@ -36,7 +36,7 @@ export function usePayrollJob() {
       .catch((caught) => {
         if (!active) return;
         setJob(null);
-        setError(caught instanceof PayrollApiError ? caught.message : "Payroll could not be loaded.");
+        setError(caught instanceof Error ? caught.message : "Payroll could not be loaded.");
       })
       .finally(() => {
         if (active) setLoading(false);

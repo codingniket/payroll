@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool, type PoolClient, neonConfig } from "@neondatabase/serverless";
 import ws from "ws";
-import type { ServerJob, StoredEmployee } from "./model";
+import type { StoredEmployee } from "./model";
 
 neonConfig.webSocketConstructor = ws;
 export class DatabaseUnavailableError extends Error {
@@ -42,10 +42,8 @@ export async function withStoreTransaction<T>(operation: () => Promise<T>): Prom
     const schema = testSchema();
     if (schema) await connection.query(`SET LOCAL search_path TO "${schema}"`);
     await connection.query("SET LOCAL lock_timeout = '15s'");
-    // The seeded singleton exists even without an active job. All app reads and
-    // writes use it, including roster edits, upload and Exit, across replicas.
-    const lock = await connection.query("SELECT id FROM payroll_state WHERE id = 1 FOR UPDATE");
-    if (!lock.rowCount) throw new DatabaseUnavailableError();
+    // Coordinate employee mutations across processes; no payroll rows exist.
+    await connection.query("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 829403121)");
     const result = await runtime.payrollTransaction!.run(connection, operation);
     await connection.query("COMMIT");
     return result;
@@ -59,9 +57,6 @@ export async function closeDatabase() {
   if (runtime.payrollDatabase) { await runtime.payrollDatabase.pool.end(); delete runtime.payrollDatabase; }
 }
 export const store = {
-  loadJob: async () => (await client().query<{ job: ServerJob | null }>("SELECT job FROM payroll_state WHERE id = 1")).rows[0].job,
-  saveJob: async (job: ServerJob) => { await client().query("UPDATE payroll_state SET job = $1::jsonb, storage_revision = storage_revision + 1 WHERE id = 1", [JSON.stringify(job)]); },
-  clearJob: async () => { await client().query("UPDATE payroll_state SET job = NULL, storage_revision = storage_revision + 1 WHERE id = 1"); },
   loadEmployees: async (): Promise<StoredEmployee[]> => (await client().query("SELECT employee_code, name, salary::float8 AS salary, shift_hours FROM employees ORDER BY display_order, employee_code")).rows,
   saveEmployees: async (employees: StoredEmployee[]) => {
     const codes = employees.map((employee) => employee.employee_code);

@@ -8,7 +8,7 @@ function workbook(title: string, headers: string[], rows: unknown[][]) {
   sheet["!cols"] = headers.map((header, index) => ({ wch: Math.min(24, Math.max(12, header.length + 2, ...rows.map((row) => String(row[index] ?? "").length + 2))) }));
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, title);
-  return XLSX.write(book, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  return new Uint8Array(XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
 }
 
 export function exportBase(results: BasePayrollRow[]) {
