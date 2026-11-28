@@ -9,3 +9,11 @@ data/*.tmp
 test-results/
 playwright-report/
 .neon
+
+# Local documentation and test tooling
+*.md
+tests/
+__tests__/
+*.test.*
+*.spec.*
+playwright.config.*
