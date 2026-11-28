@@ -53,6 +53,14 @@ Use `npm.cmd audit --json` to refresh this time-sensitive inventory. An advisory
 
 ## Verification and boundaries
 
+### Attendance-layout correction, 1 November 2026
+
+The prior parser assumed eight daily fields and trimmed multiline cells. A six-field register without Shift/OT therefore shifted Out into In and moved status and work hours into the wrong slots. The PDF profile path also required optional Shift/OT labels and assumed label/value line spacing matched. These assumptions have been removed: imports use the actual labels, preserve empty punches, and infer PDF value-row spacing and rotated text centers.
+
+The supplied October Excel and PDF now agree on all 744 records (24 employees × 31 days), including In, Out, work duration, status, and late/early minutes. Employee 4's first-day In-only MIS entry is retained as a correction requirement, per the owner's choice. An empty/absent day does not gain invented punch times. Anonymized regression fixtures cover six-field multiline cells, six separate rows, rotated six-field PDFs with different label/value spacing, Out-only/In-only punches, and absent months; existing eight-field tests remain.
+
+Both development and production scripts now use port 3000. The earlier 3001 setting was retained from the side-by-side migration, rather than selected by attendance processing. Saved jobs from the incorrect parser require re-uploading the original register; this fix does not silently rewrite existing payroll adjustments.
+
 Regression coverage uses synthetic employees and a uniquely created temporary storage directory. It covers linked attendance/payout edits, holiday reconciliation and resets, dependent override invalidation, every editable workbook column, zero and negative values, invalid input, missing roster rows, duplicate identities, leap months, XLS/XLSX and selectable-PDF imports, workbook read-back, read-only GET, stale export rejection, concurrent revision conflicts, and the save barrier under delay/failure. Browser checks use a separate synthetic data directory rather than the personal master. Downloaded workbooks were read back to verify a focused OT-hours edit to 5:30, linked salary changes from overtime to base, a focused advance edit to 123, and genuinely blank missing-employee cells in both reports.
 
 The app remains a personal-use payroll preparation tool. This change does not add authentication, a database, payment disbursement, statutory payroll rules, OCR, or multi-instance storage. No real employee records are included in the new source commit; removing old tracked data from this branch does not remove it from repository history.

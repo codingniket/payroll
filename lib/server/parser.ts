@@ -35,10 +35,17 @@ function findMonth(rows: Row[], selectedMonth?: string) {
   throw new RegisterParseError("The payroll month could not be found in the register title.");
 }
 
-function parseDailyCell(value: unknown): Omit<ServerDay, "date" | "day" | "weekday"> {
+const defaultDailyFields = ["Shift", "In Time", "Out Time", "Late Mins", "Early Dep", "OT Hrs", "Work Hrs", "Status"];
+const fieldKey = (value: string) => value.toLowerCase().replace(/[^a-z]/g, "");
+
+function parseDailyCell(value: unknown, fields: string[]): Omit<ServerDay, "date" | "day" | "weekday"> {
   const lines = String(value ?? "").replace(/\r\n?/g, "\n").split("\n");
-  while (lines.length < 8) lines.push("");
-  const [shiftLabel, inValue, outValue, late, early, sourceOt, worked, sourceStatus] = lines;
+  const values = new Map(fields.map((field, index) => [fieldKey(field), (lines[index] ?? "").trim()]));
+  const shiftLabel = values.get("shift") ?? "";
+  const inValue = values.get("intime") ?? "", outValue = values.get("outtime") ?? "";
+  const late = values.get("latemins") ?? "", early = values.get("earlydep") ?? "";
+  const sourceOt = values.get("othrs") ?? "", worked = values.get("workhrs") ?? "";
+  const sourceStatus = values.get("status") ?? "";
   return {
     shiftLabel: shiftLabel.trim(), inTime: inValue.trim() || null, outTime: outValue.trim() || null,
     lateMinutesFromSource: /^\d+$/.test(late.trim()) ? Number(late.trim()) : 0,
@@ -54,10 +61,26 @@ function isoDate(year: number, month: number, day: number) {
 
 function daysInMonth(year: number, month: number) { return new Date(Date.UTC(year, month, 0)).getUTCDate(); }
 
-function dailyValue(rows: Row[], dateRowIndex: number, column: number) {
-  const direct = text(rows[dateRowIndex + 2]?.[column]);
+function dailyValue(rows: Row[], dateRowIndex: number, column: number, fieldCount: number) {
+  // Leading empty lines encode a missing In/Out punch. Never trim the whole cell.
+  const direct = String(rows[dateRowIndex + 2]?.[column] ?? "");
   if (direct.includes("\n")) return direct;
-  return Array.from({ length: 8 }, (_, index) => text(rows[dateRowIndex + 2 + index]?.[column])).join("\n");
+  return Array.from({ length: fieldCount }, (_, index) => text(rows[dateRowIndex + 2 + index]?.[column])).join("\n");
+}
+
+function dailyFields(rows: Row[], start: number, end: number, dateColumns: Array<[number, number]>) {
+  const dayColumns = new Set(dateColumns.map(([column]) => column));
+  const labels: string[] = [];
+  for (const row of rows.slice(start, Math.min(end, start + 10))) {
+    for (const [column, cell] of row.entries()) {
+      if (dayColumns.has(column)) continue;
+      for (const label of String(cell ?? "").split(/\r?\n/)) {
+        const known = defaultDailyFields.find((field) => fieldKey(field) === fieldKey(label));
+        if (known) labels.push(known);
+      }
+    }
+  }
+  return ["In Time", "Out Time", "Work Hrs", "Status"].every((field) => labels.includes(field)) ? labels : defaultDailyFields;
 }
 
 export function parseRegisterRows(rows: Row[], selectedMonth?: string) {
@@ -82,9 +105,10 @@ export function parseRegisterRows(rows: Row[], selectedMonth?: string) {
       if (columns.length >= 20) { dateRowIndex = index; dateColumns = columns; break; }
     }
     if (dateRowIndex < 0) throw new RegisterParseError(`Daily attendance columns were not found for employee ${employeeCode}.`);
+    const fields = dailyFields(normalized, dateRowIndex + 2, blockEnd, dateColumns);
     const monthDays = daysInMonth(year, month);
     const days = dateColumns.filter(([, day]) => day <= monthDays).map(([column, day]) => ({
-      ...parseDailyCell(dailyValue(normalized, dateRowIndex, column)),
+      ...parseDailyCell(dailyValue(normalized, dateRowIndex, column, fields.length), fields),
       date: isoDate(year, month, day), day, weekday: text(normalized[dateRowIndex + 1]?.[column]),
     })) as ServerDay[];
     employees.push({ employeeCode, employeeName, sourceSummary: header.map(text).filter(Boolean).join(" | "), days,
@@ -96,13 +120,16 @@ export function parseRegisterRows(rows: Row[], selectedMonth?: string) {
 async function pdfRows(buffer: Buffer): Promise<Row[]> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const document = await getDocument({ data: new Uint8Array(buffer), useWorkerFetch: false, useSystemFonts: true }).promise;
-  const allItems: Array<{ x: number; y: number; value: string; page: number }> = [];
+  const allItems: Array<{ x: number; y: number; value: string; page: number; dayPosition: number }> = [];
   for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
     const page = await document.getPage(pageNumber);
     const content = await page.getTextContent();
     for (const raw of content.items) {
-      const item = raw as { str?: string; transform?: number[] };
-      if (item.str?.trim() && item.transform) allItems.push({ x: item.transform[4], y: item.transform[5], value: item.str, page: pageNumber });
+      const item = raw as { str?: string; transform?: number[]; width?: number };
+      if (item.str?.trim() && item.transform) allItems.push({
+        x: item.transform[4], y: item.transform[5], value: item.str, page: pageNumber,
+        dayPosition: item.transform[5] + (Math.abs(item.transform[1]) > Math.abs(item.transform[0]) ? (item.width ?? 0) / 2 : 0),
+      });
     }
   }
   if (!allItems.length) throw new RegisterParseError("The PDF has no selectable attendance table. Upload the Excel file or a text-based PDF.");
@@ -111,11 +138,11 @@ async function pdfRows(buffer: Buffer): Promise<Row[]> {
     .filter(({ items }) => items.some((item) => item.value.trim() === "Emp Code :"));
   if (profilePages.length) {
     const rows: Row[] = [allItems.map((item) => item.value)];
-    const dailyFields = ["Shift", "In Time", "Out Time", "Late Mins", "Early Dep", "OT Hrs", "Work Hrs", "Status"];
     for (const { items } of profilePages) {
       const codeLabels = items.filter((item) => item.value.trim() === "Emp Code :").sort((a, b) => a.x - b.x);
       for (const codeLabel of codeLabels) {
-        const panelItems = items.filter((item) => item.x >= codeLabel.x && item.x < codeLabel.x + 112);
+        const nextPanel = codeLabels.find((item) => item.x > codeLabel.x);
+        const panelItems = items.filter((item) => item.x >= codeLabel.x && item.x < (nextPanel?.x ?? codeLabel.x + 150));
         const code = panelItems
           .filter((item) => Math.abs(item.x - codeLabel.x) < 2 && item.y > codeLabel.y && item.y < codeLabel.y + 80)
           .sort((a, b) => a.y - b.y)[0]?.value.trim();
@@ -127,28 +154,38 @@ async function pdfRows(buffer: Buffer): Promise<Row[]> {
 
         const dates = panelItems
           .filter((item) => item.x - codeLabel.x >= 10 && item.x - codeLabel.x <= 22 && /^(?:[1-9]|[12]\d|3[01])$/.test(item.value.trim()))
-          .map((item) => ({ day: Number(item.value.trim()), y: item.y }))
+          .map((item) => ({ day: Number(item.value.trim()), y: item.dayPosition }))
           .sort((a, b) => a.day - b.day);
         if (!dates.length) throw new RegisterParseError(`Daily attendance columns were not found for employee ${code}.`);
 
-        const fieldAnchors = dailyFields.map((field) => {
-          const anchor = panelItems.find((item) => item.value.trim().toLowerCase() === field.toLowerCase()
-            && item.x - codeLabel.x >= 35 && item.x - codeLabel.x <= 110);
-          if (!anchor) throw new RegisterParseError(`Daily attendance columns were not found for employee ${code}.`);
-          return anchor.x;
-        });
+        const labelItems = panelItems.filter((item) => defaultDailyFields.some((field) => fieldKey(field) === fieldKey(item.value))
+          && item.y < dates[0].y - 12 && item.x > codeLabel.x + 20).sort((a, b) => a.x - b.x);
+        const fields = labelItems.map((item) => item.value.trim());
+        if (!["intime", "outtime", "workhrs", "status"].every((field) => fields.some((label) => fieldKey(label) === field))) {
+          throw new RegisterParseError(`Daily attendance fields were not found for employee ${code}.`);
+        }
+        // Printed labels and daily values can use different line spacing. Infer
+        // the value grid, preserving empty slots instead of shifting later values.
+        const daySpacing = dates.length > 1 ? Math.min(...dates.slice(1).map((date, index) => date.y - dates[index].y)) : 24;
+        const candidates = panelItems.filter((item) => item.x >= labelItems[0].x - 4 && item.x <= labelItems.at(-1)!.x + 4
+          && item.dayPosition >= dates[0].y - daySpacing / 2 && item.dayPosition <= dates.at(-1)!.y + daySpacing / 2);
+        const bands: number[] = [];
+        for (const item of candidates.toSorted((a, b) => a.x - b.x)) if (!bands.some((x) => Math.abs(x - item.x) < 0.6)) bands.push(item.x);
+        const gaps = bands.slice(1).map((x, index) => x - bands[index]).filter((gap) => gap > 1);
+        const lineSpacing = gaps.length ? Math.min(...gaps) : labelItems[1].x - labelItems[0].x;
+        const firstLine = bands.length ? bands[0] - Math.round((bands[0] - labelItems[0].x) / lineSpacing) * lineSpacing : labelItems[0].x;
         const dateColumns = Array.from({ length: 32 }, () => null) as unknown[];
         const weekdayColumns = Array.from({ length: 32 }, () => null) as unknown[];
-        const dailyRows = dailyFields.map(() => Array.from({ length: 32 }, () => null) as unknown[]);
+        const dailyRows = fields.map((field) => [field, ...Array.from({ length: 31 }, () => null)] as unknown[]);
         for (const { day, y } of dates) {
           dateColumns[day] = String(day);
           weekdayColumns[day] = panelItems
-            .filter((item) => item.x - codeLabel.x >= 24 && item.x - codeLabel.x <= 32 && Math.abs(item.y - y) <= 4)
-            .sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0]?.value ?? "";
-          for (const [fieldIndex, x] of fieldAnchors.entries()) {
-            dailyRows[fieldIndex][day] = panelItems
-              .filter((item) => Math.abs(item.x - x) < 3 && Math.abs(item.y - y) <= 10)
-              .sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0]?.value ?? "";
+            .filter((item) => item.x - codeLabel.x >= 24 && item.x - codeLabel.x <= 32 && Math.abs(item.dayPosition - y) <= 4)
+            .sort((a, b) => Math.abs(a.dayPosition - y) - Math.abs(b.dayPosition - y))[0]?.value ?? "";
+          for (let fieldIndex = 0; fieldIndex < fields.length; fieldIndex++) {
+            dailyRows[fieldIndex][day] = candidates
+              .filter((item) => Math.abs(item.x - (firstLine + fieldIndex * lineSpacing)) < lineSpacing * 0.4 && Math.abs(item.dayPosition - y) < daySpacing / 2)
+              .sort((a, b) => Math.abs(a.dayPosition - y) - Math.abs(b.dayPosition - y))[0]?.value ?? "";
           }
         }
         rows.push([`Emp Code : ${code}`, `Emp Name : ${name}`], dateColumns, weekdayColumns, ...dailyRows);
