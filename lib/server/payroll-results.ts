@@ -24,6 +24,10 @@ export function rebuildPayroll(job: ServerJob, overtime = job.overtimePayroll.le
     : employee.attendanceSource === "not_uploaded"
       ? blankBase(employee) : calculateBasePayroll(employee, job.month, job.manualHolidayDates, job.salaryCalculationMethod));
   job.overtimePayroll = overtime ? job.employees.map((employee, index) => {
+    if (employee.manualOvertimePayroll) return {
+      ...employee.manualOvertimePayroll, employeeCode: employee.employeeCode,
+      employeeName: employee.employeeName, manualEntry: true as const, overriddenFields: [],
+    };
     const base = job.basePayroll[index];
     if (employee.attendanceSource === "not_uploaded" || base.attendanceSource === "not_uploaded") return blankOvertime(employee);
     return calculateOvertimePayroll(employee, base);

@@ -17,3 +17,6 @@ __tests__/
 *.test.*
 *.spec.*
 playwright.config.*
+
+# Keep the requested calculation reference with the application source.
+!docs/payroll-calculations.md

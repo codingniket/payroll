@@ -1,4 +1,7 @@
 import { HttpError, uploadJob } from "@/lib/server/service";
+
+export const runtime = "nodejs";
+
 type Context = { params: Promise<{ segments: string[] }> };
 export async function POST(request: Request, context: Context) {
   try {

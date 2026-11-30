@@ -26,10 +26,15 @@ export default function HoursPage() {
     result?: SalaryMethodComparison;
     error?: string;
   } | null>(null);
-  const activeEmployeeCode = selectedCode || job?.employees[0]?.employeeCode || "";
+  const uploadedEmployees = useMemo(
+    () => job?.employees.filter((item) => item.attendanceSource !== "not_uploaded") ?? [],
+    [job],
+  );
+  const activeEmployeeCode = uploadedEmployees.some((item) => item.employeeCode === selectedCode)
+    ? selectedCode : uploadedEmployees[0]?.employeeCode || "";
   const employee = useMemo(
-    () => job?.employees.find((item) => item.employeeCode === activeEmployeeCode),
-    [activeEmployeeCode, job],
+    () => uploadedEmployees.find((item) => item.employeeCode === activeEmployeeCode),
+    [activeEmployeeCode, uploadedEmployees],
   );
   const salaryCalculationMethod = selectedSalaryMethod || job?.salaryCalculationMethod || "total_days";
   const issueCount = job?.unresolvedAttendanceIssues.length ?? 0;
@@ -114,14 +119,14 @@ export default function HoursPage() {
       </section>
       <div className="reviewBar">
         <div className="employeeControls">
-          <label>Employee<select value={activeEmployeeCode} onChange={(event) => setSelectedCode(event.target.value)}>{job.employees.map((item) => <option key={item.employeeCode} value={item.employeeCode}>{item.employeeName} · {item.employeeCode}</option>)}</select></label>
-          <Button variant="secondary" size="small" disabled={!employee?.matched || employee?.attendanceSource === "not_uploaded" || applyingDefault || pending > 0} title="Make every punched day Present at this employee's shift hours" onClick={() => void applyDefaultShift()}><Sparkles size={14} /> {applyingDefault ? "Applying…" : "Default"}</Button>
+          <label>Employee<select value={activeEmployeeCode} onChange={(event) => setSelectedCode(event.target.value)}>{uploadedEmployees.map((item) => <option key={item.employeeCode} value={item.employeeCode}>{item.employeeName} · {item.employeeCode}</option>)}</select></label>
+          <Button variant="secondary" size="small" disabled={!employee?.matched || applyingDefault || pending > 0} title="Make every punched day Present at this employee's shift hours" onClick={() => void applyDefaultShift()}><Sparkles size={14} /> {applyingDefault ? "Applying…" : "Default"}</Button>
         </div>
         {issueCount ? <button type="button" className="issueCount" onClick={showNextIssue} title="Go to the next attendance issue"><TriangleAlert size={15} /> {issueCount} to review <span aria-hidden="true">→</span></button> : <span className="readyCount">All records ready</span>}
       </div>
       {employee && !employee.matched ? <div id={employeeIssueId(employee.employeeCode)} tabIndex={-1} className="employeeIssueTarget"><StateMessage title="Employee does not match the employee list." detail="Check both the employee code and name in the Employees screen." /></div> : null}
       {error ? <p className="formError" role="alert">{error}</p> : null}
-      {employee?.attendanceSource === "not_uploaded" ? <StateMessage title={`${employee.employeeName} · ${employee.employeeCode}`} detail="Attendance not uploaded. This employee will appear as a blank row in both payroll reports." /> : employee ? <div className="tableFrame"><table className="dataTable attendanceTable"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Status</th><th>Review</th></tr></thead><tbody>{employee.days.map((day) => <AttendanceRow key={`${employee.employeeCode}-${day.date}`} rowId={attendanceIssueId(employee.employeeCode, day.date)} day={day} disabled={calculating || applyingDefault} onSave={async (changes) => { await mutate((current) => payrollApi.updateAttendance({ employeeCode: employee.employeeCode, date: day.date, ...changes }, current), `${employee.employeeCode}:${day.date}`); }} />)}</tbody></table></div> : null}
+      {employee ? <div className="tableFrame"><table className="dataTable attendanceTable"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Status</th><th>Review</th></tr></thead><tbody>{employee.days.map((day) => <AttendanceRow key={`${employee.employeeCode}-${day.date}`} rowId={attendanceIssueId(employee.employeeCode, day.date)} day={day} disabled={calculating || applyingDefault} onSave={async (changes) => { await mutate((current) => payrollApi.updateAttendance({ employeeCode: employee.employeeCode, date: day.date, ...changes }, current), `${employee.employeeCode}:${day.date}`); }} />)}</tbody></table></div> : null}
     </PageShell>
   );
 }

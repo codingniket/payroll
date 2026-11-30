@@ -45,6 +45,8 @@ export const payrollApi = {
   updateBase: session.updateBase,
   startManualBase: session.startManualBase,
   updateManualBase: session.updateManualBase,
+  startManualOvertime: session.startManualOvertime,
+  updateManualOvertime: session.updateManualOvertime,
   calculateOvertime: session.calculateOvertime,
   updateOvertime: session.updateOvertime,
   exit: session.exitJob,

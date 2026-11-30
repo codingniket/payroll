@@ -143,6 +143,17 @@ function updatePayroll(kind: "base" | "overtime", employeeCode: string, changes:
 export const updateBase = (code: string, changes: unknown, version: Partial<PayrollVersion>) => updatePayroll("base", code, changes, version);
 export const updateOvertime = (code: string, changes: unknown, version: Partial<PayrollVersion>) => updatePayroll("overtime", code, changes, version);
 
+function manualSalaryDivisor(job: ServerJob) {
+  const [year, month] = job.month.split("-").map(Number);
+  const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const sundays = Array.from({ length: monthDays }, (_, index) => new Date(Date.UTC(year, month - 1, index + 1)))
+    .filter((date) => date.getUTCDay() === 0).length;
+  const additionalHolidays = job.manualHolidayDates.filter((date) => new Date(`${date}T00:00:00Z`).getUTCDay() !== 0).length;
+  const divisor = job.salaryCalculationMethod === "working_days" ? monthDays - sundays - additionalHolidays : monthDays;
+  if (divisor <= 0) throw new HttpError("The selected month has no working days for salary calculation.", 422);
+  return divisor;
+}
+
 export function startManualBase(employeeCode: string, version: Partial<PayrollVersion>) {
   return mutateJob(version, (job) => {
     if (!job.basePayroll.length) throw new HttpError("Calculate base payroll before entering manual payroll.", 409);
@@ -151,15 +162,7 @@ export function startManualBase(employeeCode: string, version: Partial<PayrollVe
     if (employee.attendanceSource !== "not_uploaded") throw new HttpError("This employee already has uploaded attendance.", 409);
     if (employee.manualBasePayroll) throw new HttpError("Manual payroll entry is already enabled for this employee.", 409);
     if (!employee.matched) throw new HttpError("Match this employee to the employee list before entering payroll.", 422);
-    const [year, month] = job.month.split("-").map(Number);
-    const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    const sundays = Array.from({ length: monthDays }, (_, index) => new Date(Date.UTC(year, month - 1, index + 1)))
-      .filter((date) => date.getUTCDay() === 0).length;
-    const additionalHolidays = job.manualHolidayDates.filter((date) => new Date(`${date}T00:00:00Z`).getUTCDay() !== 0).length;
-    const salaryDivisor = job.salaryCalculationMethod === "working_days"
-      ? monthDays - sundays - additionalHolidays
-      : monthDays;
-    if (salaryDivisor <= 0) throw new HttpError("The selected month has no working days for salary calculation.", 422);
+    const salaryDivisor = manualSalaryDivisor(job);
     const salary = employee.salary;
     employee.manualBasePayroll = {
       shiftHours: employee.shiftHours, salary, perDay: salary / salaryDivisor, salaryDivisor,
@@ -181,6 +184,44 @@ export function updateManualBase(employeeCode: string, input: unknown, version: 
     const changes = validateChanges(input, "base", employee.daysInMonth);
     if (Object.values(changes).some((value) => value === null)) throw new HttpError("Manual payroll values cannot be reset to blank.");
     Object.assign(employee.manualBasePayroll, changes);
+    rebuildPayroll(job);
+  });
+}
+
+export function startManualOvertime(employeeCode: string, version: Partial<PayrollVersion>) {
+  return mutateJob(version, (job) => {
+    if (!job.overtimePayroll.length) throw new HttpError("Calculate overtime before entering manual overtime.", 409);
+    const employee = job.employees.find((item) => item.employeeCode === employeeCode);
+    if (!employee) throw new HttpError("Employee was not found.", 404);
+    if (employee.attendanceSource !== "not_uploaded") throw new HttpError("This employee already has uploaded attendance.", 409);
+    if (employee.manualOvertimePayroll) throw new HttpError("Manual overtime entry is already enabled for this employee.", 409);
+    if (!employee.matched) throw new HttpError("Match this employee to the employee list before entering overtime.", 422);
+    const base = employee.manualBasePayroll;
+    const shiftHours = base?.shiftHours ?? employee.shiftHours;
+    const newSalary = base?.salary ?? employee.salary;
+    // Copy any manual base values once. Both reports remain independent entries.
+    employee.manualOvertimePayroll = {
+      shiftHours, newSalary, totalAbsent: base?.totalAbsent ?? 0, holiday: base?.holiday ?? 0,
+      totalPresent: base?.totalPresent ?? 0, totalHoursMinutes: base?.totalHoursMinutes ?? 0,
+      perDay: base?.perDay ?? newSalary / manualSalaryDivisor(job),
+      actualHoursWorkedMinutes: base?.actualHoursWorkedMinutes ?? 0,
+      overtimeHoursMinutes: 0, overtimeShiftDivisor: shiftHours === 12 ? 5 : 6,
+      overtimeTotal: 0, tiffin: 0, netAmountOt: 0,
+    };
+    rebuildPayroll(job);
+  });
+}
+
+export function updateManualOvertime(employeeCode: string, input: unknown, version: Partial<PayrollVersion>) {
+  return mutateJob(version, (job) => {
+    const employee = job.employees.find((item) => item.employeeCode === employeeCode);
+    if (!employee) throw new HttpError("Employee was not found.", 404);
+    if (employee.attendanceSource !== "not_uploaded" || !employee.manualOvertimePayroll) {
+      throw new HttpError("Start manual overtime entry before editing this employee.", 409);
+    }
+    const changes = validateChanges(input, "overtime", employee.daysInMonth);
+    if (Object.values(changes).some((value) => value === null)) throw new HttpError("Manual overtime values cannot be reset to blank.");
+    Object.assign(employee.manualOvertimePayroll, changes);
     rebuildPayroll(job);
   });
 }
