@@ -75,6 +75,7 @@ export interface BasePayrollResult {
 
 export interface OvertimePayrollResult {
   attendanceSource?: "uploaded";
+  manualEntry?: true;
   employeeCode: string;
   employeeName: string;
   shiftHours: number;

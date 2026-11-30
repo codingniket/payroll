@@ -118,6 +118,12 @@ export function parseRegisterRows(rows: Row[], selectedMonth?: string) {
 }
 
 async function pdfRows(buffer: Buffer): Promise<Row[]> {
+  // Load the Node geometry implementation before PDF.js evaluates its module.
+  // PDF.js only tries this optional dependency itself, which can leave DOMMatrix
+  // undefined in production bundles.
+  const { DOMMatrix, Path2D } = await import("@napi-rs/canvas");
+  globalThis.DOMMatrix ??= DOMMatrix as unknown as typeof globalThis.DOMMatrix;
+  globalThis.Path2D ??= Path2D as unknown as typeof globalThis.Path2D;
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const document = await getDocument({ data: new Uint8Array(buffer), useWorkerFetch: false, useSystemFonts: true }).promise;
   const allItems: Array<{ x: number; y: number; value: string; page: number; dayPosition: number }> = [];

@@ -2,9 +2,15 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // PDF.js loads its worker beside the server module. Keeping the package
-  // external preserves that file instead of asking Next to bundle it.
-  serverExternalPackages: ["pdfjs-dist"],
+  // Keep PDF.js's worker and the native canvas binding outside the server bundle.
+  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
+  outputFileTracingIncludes: {
+    "/api/payroll/*": [
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/@napi-rs/canvas/**/*",
+      "./node_modules/@napi-rs/canvas-*/**/*",
+    ],
+  },
 };
 
 export default nextConfig;
